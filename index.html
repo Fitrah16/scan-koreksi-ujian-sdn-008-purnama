@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="id">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aplikasi Koreksi Ujian (Scan LJK 4 Kolom)</title>
+  <script async src="https://docs.opencv.org/4.x/opencv.js" onload="onOpenCvReady();" type="text/javascript"></script>
+  <style>
+    /* ---------------------------------- */
+    /* GENERAL STYLES & COMPONENTS            */
+    /* ---------------------------------- */
+    :root {
+      --primary-color: #007bff;
+      --secondary-color: #28a745;
+      --danger-color: #dc3545;
+      --bg-gradient: linear-gradient(135deg, #007bff 0%, #0056b3 100%);
+      --text-color: #333;
+      --light-bg: #f8f9fa;
+      --border-color: #dee2e6;
+    }
+
+    body {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--light-bg);
+      min-height: 100vh;
+      width: 100%;
+    }
+    
+    .container {
+      padding: 1rem;
+      max-width: 450px;
+      margin: 0 auto;
+    }
+
+    .app-header {
+      background: var(--bg-gradient);
+      padding: 20px;
+      color: white;
+      text-align: center;
+      border-radius: 10px 10px 0 0;
+    }
+    
+    .app-header h1 { margin: 0; font-size: 20px; }
+    .app-header p { margin: 5px 0 0 0; font-size: 13px; opacity: 0.9; }
+    
+    .content {
+      padding: 20px;
+      background: white;
+      min-height: 500px;
+      border-radius: 0 0 10px 10px;
+      box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+    }
+    
+    .page { display: none; }
+    .page.active { display: block; }
+    
+    .camera-preview {
+      width: 100%;
+      height: 250px;
+      background: #eee;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 20px;
+      border: 2px dashed var(--primary-color);
+      overflow: hidden;
+      position: relative;
+    }
+    .camera-preview video, .camera-preview canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+    .camera-icon {
+      font-size: 40px;
+      color: var(--primary-color);
+    }
+    
+    .btn {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-bottom: 10px;
+    }
+    
+    .btn-primary { background: var(--primary-color); color: white; }
+    .btn-secondary { background: var(--light-bg); color: var(--text-color); border: 1px solid var(--border-color); }
+
+    .info-box {
+      background: #ffeeba; 
+      padding: 15px; 
+      border-radius: 6px; 
+      margin-bottom: 15px; 
+      border-left: 4px solid #ffc107;
+      color: #856404;
+      font-size: 13px;
+    }
+    
+    .setting-group { padding: 15px; border-radius: 6px; margin-bottom: 15px; background: var(--light-bg); }
+
+    /* --- LAYOUT GRID LJK VERTICAL (4 Kolom) --- */
+    .key-input-grid {
+      display: flex; 
+      justify-content: space-between;
+      gap: 5px; 
+      margin-top: 15px;
+    }
+    
+    .key-column {
+        flex: 1; 
+        padding: 0 2px;
+        border-right: 1px solid var(--border-color); 
+    }
+    .key-column:last-child {
+        border-right: none;
+    }
+    
+    .key-input-item { 
+        padding: 4px 0; 
+        border-bottom: 1px dotted #ccc; 
+        margin-bottom: 4px;
+    }
+    .key-input-item:last-child {
+        border-bottom: none;
+    }
+    
+    .key-input-item label { display: block; font-weight: 600; margin-bottom: 3px; font-size: 10px; }
+    
+    .key-options { display: flex; gap: 2px; }
+    
+    .key-option {
+      flex: 1;
+      padding: 4px 0;
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+      text-align: center;
+      cursor: pointer;
+      font-size: 9px; 
+      font-weight: 600;
+      background: white;
+      transition: all 0.1s ease;
+    }
+    /* ---------------------------------- */
+
+
+    .key-option.selected {
+      background: var(--primary-color);
+      color: white;
+      border-color: var(--primary-color);
+    }
+    
+    .score-card { background: var(--primary-color); padding: 20px; border-radius: 8px; text-align: center; color: white; margin-bottom: 15px; }
+    .score-card h2 { margin: 0 0 5px 0; font-size: 40px; }
+    .answer-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 10px; }
+    
+    .answer-item { padding: 6px; border-radius: 4px; text-align: center; font-size: 11px; font-weight: 500; }
+    .answer-item.correct { background: #d4edda; color: var(--secondary-color); font-weight: 700; }
+    .answer-item.wrong { background: #f8d7da; color: var(--danger-color); font-weight: 700; }
+    .answer-item.blank { background: #fdf6e7; color: #a27419; }
+
+    .bottom-nav {
+      background: white;
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-around;
+      padding: 10px 0;
+      position: sticky;
+      bottom: 0;
+      z-index: 10;
+    }
+    .nav-item { display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: pointer; padding: 5px 10px; border-radius: 4px; color: #666; font-size: 10px; }
+    .nav-item.active { background: #e9f0ff; color: var(--primary-color); font-weight: 600; }
+
+    .sticky-footer {
+        padding-top: 15px; 
+        margin-bottom: -20px;
+        margin-left: -20px;
+        margin-right: -20px;
+        padding-left: 20px;
+        padding-right: 20px;
+        background: white; 
+        border-top: 1px solid var(--border-color); 
+    }
+    
+  </style>
+ </head>
+ <body>
+  <div class="container">
+   <div style="border-radius: 10px; overflow: hidden; box-shadow: 0 5px 15px rgba(0,0,0,0.1);">
+     
+     <div class="app-header">
+      <h1 id="header-title">Aplikasi Koreksi Ujian</h1>
+      <p id="header-subtitle">Pilih metode input: Scan LJK atau Input Manual</p>
+     </div>
+     
+     <div class="content">
+      
+      <div class="page active" id="page-home">
+       
+       <div class="info-box">
+        <h4 style="margin-top:0;">💡 Persiapan SCAN LJK</h4>
+        <p style="margin: 0;">Untuk hasil terbaik, **gambar 4 kotak/lingkaran hitam** (marker) dengan spidol/pulpen tebal di keempat sudut kertas LJK Anda. Ini membantu aplikasi meluruskan gambar.</p>
+        <p style="margin-top: 5px;">Pastikan penanda itu terlihat jelas dan kertas difoto dalam posisi yang **mendekati lurus** dan **cahaya merata**.</p>
+       </div>
+
+       <button class="btn btn-primary" onclick="openCamera()"> 📷 Mulai Scan LJK (Kamera) </button> 
+       <input type="file" id="gallery-input" accept="image/*" style="display: none;" onchange="handleImageUpload(event)">
+       <button class="btn btn-secondary" onclick="document.getElementById('gallery-input').click()"> 🖼️ Upload Foto LJK </button> 
+       <button class="btn btn-primary" style="background: var(--secondary-color);" onclick="showPage('key')"> 🔑 Atur Kunci Jawaban </button>
+      </div>
+
+      <div class="page" id="page-scan">
+        <h3 style="margin-top: 0;">📸 Pratinjau Kamera</h3>
+        <div class="camera-preview" id="camera-preview">
+            <video id="camera-video" autoplay playsinline></video>
+            <canvas id="camera-canvas"></canvas>
+            <div class="camera-icon" id="camera-icon">📷</div>
+        </div>
+        <div id="camera-controls" style="margin-bottom: 10px;">
+            <button class="btn btn-primary" onclick="capturePhoto()"> 📸 Ambil Foto LJK </button>
+            <button class="btn btn-secondary" onclick="stopCamera()"> ❌ Tutup Kamera </button>
+        </div>
+        
+        <h3 style="margin-top: 25px;">⚙️ Pengaturan Scan</h3>
+        <div class="setting-group">
+            <label style="font-weight: 600; font-size: 14px;">Jumlah Soal:</label> <input type="number" id="scan-total-questions" value="40" min="1" max="100" style="width: 100px; margin-bottom: 10px;">
+            <label style="font-weight: 600; font-size: 14px;">Pilihan Jawaban:</label> 
+            <select id="scan-options" style="width: 100px; margin-left: 10px;"> 
+                <option value="4" selected>A, B, C, D</option> 
+                <option value="5">A, B, C, D, E</option> 
+            </select>
+        </div>
+        
+        <button class="btn btn-primary" onclick="processScan()"> 🤖 Proses Scan OMR </button> 
+        <button class="btn btn-secondary" onclick="retakePhoto()"> 🔄 Foto Ulang </button>
+      </div>
+      
+      <div class="page" id="page-key">
+        <h3 style="margin: 0 0 15px 0; font-size: 16px;">🔑 Input Kunci Jawaban</h3>
+        <div class="setting-group">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;"><label style="font-weight: 600; font-size: 14px;">Jumlah Soal:</label> <input type="number" id="num-questions" value="40" min="1" max="100" style="width: 80px;" onchange="generateKeyInputs();">
+            </div>
+            <label style="font-weight: 600; font-size: 14px;">Pilihan Jawaban:</label> 
+            <select id="key-options" onchange="generateKeyInputs();" style="margin-top: 5px;"> 
+                <option value="A,B,C,D" selected>A, B, C, D</option> 
+                <option value="A,B,C,D,E">A, B, C, D, E</option> 
+            </select>
+            <button class="btn btn-secondary" onclick="generateKeyInputs()" style="margin-top: 10px; padding: 8px;"> 🔄 Perbarui Form Kunci </button>
+        </div>
+        <div id="key-input-container">
+            <div class="key-input-grid" id="key-grid"></div>
+        </div>
+        <div class="sticky-footer">
+            <button class="btn btn-primary" onclick="processCorrection()"> ⭐ Koreksi & Lihat Hasil </button> 
+        </div>
+      </div>
+      
+      <div class="page" id="page-student-input">
+        <h3 style="margin: 0 0 15px 0; font-size: 16px;">✏️ Jawaban Siswa (Otomatis/Manual)</h3>
+        <div class="info-box" style="border-left-color: #007bff; background: #e9f0ff;">
+          <p style="margin: 0;">Data di halaman ini diisi otomatis setelah Anda **Scan LJK**. Anda bisa mengubahnya jika hasil scan salah.</p>
+        </div>
+        <div id="student-input-container">
+            <div class="key-input-grid" id="student-grid"></div>
+        </div>
+        <div class="sticky-footer">
+            <button class="btn btn-primary" onclick="processCorrection()"> ⭐ Koreksi Otomatis </button>
+        </div>
+      </div>
+
+      <div class="page" id="page-score">
+       <h3 style="margin: 0 0 15px 0; font-size: 16px;">⭐ Hasil Koreksi Ujian</h3>
+       <div class="score-card">
+        <p>Nilai Akhir</p>
+        <h2 id="final-score">--</h2>
+        <p><span id="correct-count">0</span> Benar, <span id="wrong-count">0</span> Salah, <span id="blank-count">0</span> Kosong dari <span id="total-q-score">0</span> Soal</p>
+       </div>
+       <div class="setting-group">
+           <h4 style="margin-top:0; font-size: 15px;">Detail Jawaban:</h4>
+           <div class="answer-grid" id="correction-answer-grid"></div>
+       </div>
+       <div class="sticky-footer">
+           <button class="btn btn-primary" onclick="showPage('home')"> 🔄 Koreksi Baru </button> 
+           <button class="btn btn-secondary" onclick="exportToCSV()"> 📊 Export Hasil CSV </button>
+       </div>
+      </div>
+     </div>
+     
+     <div class="bottom-nav">
+       <div class="nav-item active" onclick="showPage('home')"> 🏠 Beranda </div>
+       <div class="nav-item" onclick="showPage('key')"> 🔑 Kunci </div>
+       <div class="nav-item" onclick="showPage('student-input')"> ✏️ Siswa </div>
+     </div>
+    </div>
+  </div>
+  
+  <script>
+    let currentStream = null;
+    let capturedImage = null;
+    let answerKey = {};
+    let studentAnswers = {};
+    let isOmrReady = false; 
+
+    function onOpenCvReady() {
+        isOmrReady = true;
+        showToast("✅ OpenCV.js siap untuk OMR.");
+    }
+
+    // --- Utility Functions ---
+    function showPage(pageId) {
+      const pages = document.querySelectorAll('.page');
+      pages.forEach(page => page.classList.remove('active'));
+      document.getElementById('page-' + pageId).classList.add('active');
+      
+      const navItems = document.querySelectorAll('.nav-item');
+      navItems.forEach(item => item.classList.remove('active'));
+      const activeNav = document.querySelector(`.nav-item[onclick*="'${pageId}'"]`);
+      if (activeNav) activeNav.classList.add('active');
+      
+      if (pageId === 'key') { generateKeyInputs(); }
+      if (pageId === 'student-input') { generateStudentInputs(); }
+      if (pageId !== 'scan') { stopCamera(); }
+
+      const titleMap = {
+          'home': ["Aplikasi Koreksi Ujian", "Pilih metode input: Scan LJK atau Input Manual"],
+          'scan': ["📸 Scan LJK OMR", "Ambil foto LJK dengan penanda sudut"],
+          'key': ["🔑 Input Kunci Jawaban", "Masukkan jawaban yang benar"],
+          'student-input': ["✏️ Jawaban Siswa", "Tinjau atau perbaiki data scan"],
+          'score': ["⭐ Hasil Koreksi", "Skor dan detail jawaban siswa"],
+      };
+
+      const [title, subtitle] = titleMap[pageId] || ["Aplikasi Koreksi", ""];
+      document.getElementById('header-title').textContent = title;
+      document.getElementById('header-subtitle').textContent = subtitle;
+    }
+
+    function showToast(message) {
+      const existingToast = document.getElementById('toast-message');
+      if (existingToast) { existingToast.remove(); }
+      const toast = document.createElement('div');
+      toast.id = 'toast-message';
+      toast.textContent = message;
+      toast.style.cssText = `
+        position: fixed; top: 20px; left: 50%; transform: translateX(-50%); 
+        background: #333; color: white; padding: 10px 20px; border-radius: 6px; 
+        font-size: 14px; font-weight: 500; z-index: 10000; box-shadow: 0 4px 10px rgba(0,0,0,0.2); 
+        transition: all 0.3s ease; opacity: 0;
+      `;
+      document.body.appendChild(toast);
+      setTimeout(() => { toast.style.opacity = 1; }, 10);
+      setTimeout(() => {
+        toast.style.opacity = 0;
+        setTimeout(() => toast.remove(), 300);
+      }, 3000);
+    }
+    
+    // --- Camera/Photo Functions ---
+    function openCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('❌ Browser Anda tidak mendukung API kamera.');
+        return;
+      }
+      stopCamera(); 
+
+      const video = document.getElementById('camera-video');
+      const canvas = document.getElementById('camera-canvas');
+      const icon = document.getElementById('camera-icon');
+
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+        .then(stream => {
+          currentStream = stream;
+          video.srcObject = stream;
+          video.style.display = 'block';
+          canvas.style.display = 'none';
+          icon.style.display = 'none';
+          showPage('scan');
+          showToast('Kamera aktif. Arahkan ke LJK.');
+        })
+        .catch(error => {
+          console.error('Error accessing camera:', error);
+          showToast('❌ Gagal akses kamera. Pastikan Anda menggunakan HTTPS/localhost.');
+          showPage('home');
+        });
+    }
+
+    function capturePhoto() {
+      const video = document.getElementById('camera-video');
+      const canvas = document.getElementById('camera-canvas');
+      const ctx = canvas.getContext('2d');
+      
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      capturedImage = canvas.toDataURL('image/jpeg');
+
+      canvas.style.display = 'block';
+      video.style.display = 'none';
+      stopCamera(false); 
+      
+      document.getElementById('camera-controls').innerHTML = `
+        <button class="btn btn-primary" onclick="processScan()"> 🤖 Proses Scan LJK </button>
+        <button class="btn btn-secondary" onclick="retakePhoto()"> Foto Ulang </button>
+      `;
+      showToast('Foto berhasil diambil!');
+    }
+
+    function retakePhoto() {
+        capturedImage = null;
+        document.getElementById('camera-canvas').style.display = 'none';
+        document.getElementById('camera-icon').style.display = 'block';
+        document.getElementById('camera-controls').innerHTML = `
+            <button class="btn btn-primary" onclick="capturePhoto()"> 📸 Ambil Foto LJK </button>
+            <button class="btn btn-secondary" onclick="stopCamera()"> ❌ Tutup Kamera </button>
+        `;
+        openCamera();
+    }
+    
+    function stopCamera(resetUI = true) {
+      if (currentStream) {
+        currentStream.getTracks().forEach(track => track.stop());
+        currentStream = null;
+      }
+      if (resetUI) {
+        document.getElementById('camera-video').style.display = 'none';
+        document.getElementById('camera-canvas').style.display = 'none';
+        document.getElementById('camera-icon').style.display = 'block';
+      }
+    }
+
+    function handleImageUpload(event) {
+      const file = event.target.files[0];
+      if (file) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+          capturedImage = e.target.result;
+          const canvas = document.getElementById('camera-canvas');
+          const ctx = canvas.getContext('2d');
+          const icon = document.getElementById('camera-icon');
+          
+          const img = new Image();
+          img.onload = function() {
+            canvas.width = img.width;
+            canvas.height = img.height;
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            canvas.style.display = 'block';
+            icon.style.display = 'none';
+          };
+          img.src = e.target.result;
+          showPage('scan');
+
+          document.getElementById('camera-controls').innerHTML = `
+            <button class="btn btn-primary" onclick="processScan()"> 🤖 Proses Scan LJK </button>
+            <button class="btn btn-secondary" onclick="retakePhoto()"> 🔄 Pilih Foto Lain </button>
+          `;
+        };
+        reader.readAsDataURL(file);
+      }
+    }
+
+    // -------------------------------------------------------------
+    // --- FUNGSI OMR UTAMA (IMPLEMENTASI LOGIKA SCANNING OpenCV) ---
+    // -------------------------------------------------------------
+    async function omrDetection(imageData, totalQuestions) {
+        return new Promise((resolve, reject) => {
+            if (!isOmrReady) return reject(new Error("OpenCV.js belum siap. Harap tunggu sebentar."));
+            
+            showToast("⏳ Memulai proses SCAN LJK (Deteksi Marker dan Koreksi Perspektif)...");
+
+            const img = new Image();
+            img.onload = () => {
+                let src = null;
+                let dst = null;
+                let contours = null;
+                let hierarchy = null;
+                let rectifiedMat = null;
+                let grayRectified = null;
+                let threshRectified = null;
+
+                try {
+                    src = cv.imread(img);
+                    
+                    // 1. Pre-processing untuk Deteksi Marker
+                    dst = new cv.Mat();
+                    cv.cvtColor(src, dst, cv.COLOR_RGBA2GRAY);
+                    cv.GaussianBlur(dst, dst, new cv.Size(5, 5), 0);
+                    cv.threshold(dst, dst, 0, 255, cv.THRESH_BINARY);
+                    cv.bitwise_not(dst, dst); // Inversi: marker hitam jadi putih (kontur positif)
+                    
+                    contours = new cv.MatVector();
+                    hierarchy = new cv.Mat();
+                    cv.findContours(dst, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
+
+                    // 2. Deteksi dan Filter 4 Kontur Marker Terbesar
+                    let markerRects = [];
+                    for (let i = 0; i < contours.size(); ++i) {
+                        let contour = contours.get(i);
+                        let area = cv.contourArea(contour);
+                        // Filter: area > 500 piksel dan < 50% dari total kertas
+                        if (area > 500 && area < (src.rows * src.cols * 0.5)) { 
+                            let rect = cv.boundingRect(contour);
+                            markerRects.push({ area: area, rect: rect, center: { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } });
+                        }
+                    }
+
+                    markerRects.sort((a, b) => b.area - a.area);
+                    
+                    if (markerRects.length < 4) {
+                        throw new Error("Hanya ditemukan " + markerRects.length + " kontur potensial. Pastikan 4 marker sudah digambar jelas.");
+                    }
+                    
+                    let markers = markerRects.slice(0, 4).map(m => m.center);
+                    
+                    // 3. Sorting 4 Marker untuk Perspective Transform (tl, tr, br, bl)
+                    markers.sort((a, b) => a.y - b.y);
+                    let topMarkers = markers.slice(0, 2);
+                    let bottomMarkers = markers.slice(2, 4);
+                    topMarkers.sort((a, b) => a.x - b.x); 
+                    bottomMarkers.sort((a, b) => a.x - b.x); 
+                    
+                    const tl = topMarkers[0]; 
+                    const tr = topMarkers[1]; 
+                    const bl = bottomMarkers[0]; 
+                    const br = bottomMarkers[1]; 
+
+                    let src_points = cv.matFromArray(4, 1, cv.CV_32FC2, [tl.x, tl.y, tr.x, tr.y, br.x, br.y, bl.x, bl.y]);
+
+                    // 4. Perspective Warp (Meluruskan Gambar)
+                    const targetWidth = 800;
+                    const targetHeight = 1000;
+                    let dst_points = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, targetWidth, 0, targetWidth, targetHeight, 0, targetHeight]);
+                    
+                    let M = cv.getPerspectiveTransform(src_points, dst_points);
+                    rectifiedMat = new cv.Mat();
+                    let dsize = new cv.Size(targetWidth, targetHeight);
+                    cv.warpPerspective(src, rectifiedMat, M, dsize, cv.INTER_LINEAR, cv.BORDER_CONSTANT, new cv.Scalar());
+                    
+                    // Cleanup transformasi
+                    M.delete(); src_points.delete(); dst_points.delete();
+
+                    // 5. Pre-processing Jawaban pada Gambar yang Sudah Lurus
+                    grayRectified = new cv.Mat();
+                    cv.cvtColor(rectifiedMat, grayRectified, cv.COLOR_RGBA2GRAY);
+                    cv.GaussianBlur(grayRectified, grayRectified, new cv.Size(5, 5), 0);
+                    threshRectified = new cv.Mat();
+                    cv.threshold(grayRectified, threshRectified, 0, 255, cv.THRESH_BINARY_INV | cv.THRESH_OTSU);
+                    
+                    // 6. Pembacaan Jawaban (Answer Analysis)
+                    const answers = {};
+                    const options = ['A', 'B', 'C', 'D', 'E'];
+                    const maxOption = parseInt(document.getElementById('scan-options').value); 
+                    const numColumns = 4; 
+                    const questionsPerColumn = Math.ceil(totalQuestions / numColumns); 
+
+                    // --- KORDINAT AREA JAWABAN (Harus disesuaikan dengan LJK Anda) ---
+                    const answerArea = {
+                        x: targetWidth * 0.05, 
+                        y: targetHeight * 0.1,  
+                        w: targetWidth * 0.9,   
+                        h: targetHeight * 0.8  
+                    };
+                    
+                    const colWidth = answerArea.w / numColumns; 
+                    const rowHeight = answerArea.h / questionsPerColumn; 
+                    const MIN_FILL_THRESHOLD = 50; // Batas minimal piksel hitam agar dianggap terisi
+                    
+                    for (let q = 1; q <= totalQuestions; q++) {
+                        const colIndex = Math.floor((q - 1) / questionsPerColumn);
+                        const rowIndex = (q - 1) % questionsPerColumn; 
+                        
+                        if (colIndex >= numColumns) continue;
+
+                        let maxFill = 0;
+                        let selectedOption = '-';
+                        const questionResults = [];
+
+                        for (let optIndex = 0; optIndex < maxOption; optIndex++) {
+                            // Hitung posisi kotak jawaban (bubble)
+                            const boxX = answerArea.x + (colIndex * colWidth) + (optIndex * (colWidth / maxOption));
+                            const boxY = answerArea.y + (rowIndex * rowHeight);
+                            
+                            const bubbleWidth = colWidth / maxOption;
+                            const bubbleHeight = rowHeight;
+                            
+                            // Ambil ROI untuk satu bubble
+                            let rectRoi = new cv.Rect(boxX, boxY, bubbleWidth, bubbleHeight);
+                            let bubbleRoi = threshRectified.roi(rectRoi);
+                            
+                            let nonZero = cv.countNonZero(bubbleRoi);
+                            bubbleRoi.delete(); // Bersihkan memori
+
+                            questionResults.push({ option: options[optIndex], fill: nonZero });
+                            
+                            if (nonZero > maxFill) {
+                                maxFill = nonZero;
+                                selectedOption = options[optIndex];
+                            }
+                        }
+                        
+                        // Penentuan Jawaban
+                        if (maxFill < MIN_FILL_THRESHOLD) { 
+                            answers[q] = '-'; // Kosong
+                        } else {
+                            // Cek double mark
+                            let maxFilledOptions = questionResults.filter(r => r.fill >= maxFill * 0.9);
+                            
+                            if (maxFilledOptions.length > 1) {
+                                answers[q] = '?'; // Double Mark / Invalid
+                            } else {
+                                answers[q] = selectedOption;
+                            }
+                        }
+                    }
+
+                    // 7. Cleanup dan Resolve
+                    src.delete(); dst.delete(); contours.delete(); hierarchy.delete();
+                    rectifiedMat.delete(); grayRectified.delete(); threshRectified.delete();
+
+                    showToast("✅ Scan LJK berhasil! Lanjutkan ke input kunci jawaban.");
+                    resolve(answers);
+
+                } catch (err) {
+                    // Pastikan semua Mat dihapus saat terjadi error
+                    if (src) src.delete(); 
+                    if (dst) dst.delete();
+                    if (contours) contours.delete();
+                    if (hierarchy) hierarchy.delete();
+                    if (rectifiedMat) rectifiedMat.delete();
+                    if (grayRectified) grayRectified.delete();
+                    if (threshRectified) threshRectified.delete();
+                    
+                    console.error('OpenCV Error (omrDetection):', err);
+                    reject(new Error('Gagal memproses LJK. Pastikan 4 penanda sudut sudah tergambar jelas dan LJK terlihat rata. Detail: ' + err.message));
+                }
+            };
+            img.onerror = (e) => reject(new Error("Gagal memuat gambar untuk proses OMR."));
+            img.src = imageData;
+        });
+    }
+
+    async function processScan() {
+        if (!capturedImage) {
+            showToast('⚠️ Silakan ambil foto LJK atau upload gambar terlebih dahulu.');
+            return;
+        }
+        
+        const totalQuestions = parseInt(document.getElementById('scan-total-questions').value) || 40;
+        
+        try {
+            studentAnswers = {}; 
+            const answers = await omrDetection(capturedImage, totalQuestions);
+            studentAnswers = answers;
+
+            // Sinkronisasi data ke Input Manual
+            document.getElementById('num-questions').value = totalQuestions;
+            document.getElementById('key-options').value = (parseInt(document.getElementById('scan-options').value) === 5) ? 'A,B,C,D,E' : 'A,B,C,D';
+            
+            showToast('✅ Scan berhasil! Data jawaban siswa tersimpan. Lanjutkan ke Input Kunci.');
+            showPage('key');
+            
+        } catch (error) {
+            console.error('Error during OMR detection:', error);
+            showToast('❌ Scan gagal. Data jawaban siswa kosong. Silakan tinjau Input Manual. (' + error.message + ')');
+            // Jika scan gagal, pindahkan ke input manual sebagai fallback
+            showPage('student-input');
+        }
+    }
+
+
+    // --- Manual Input Functions (4 Kolom Vertikal) ---
+    function generateKeyInputs() {
+      const numQuestions = parseInt(document.getElementById('num-questions').value) || 40;
+      const keyGrid = document.getElementById('key-grid');
+      keyGrid.innerHTML = '';
+      const optionsStr = document.getElementById('key-options').value || 'A,B,C,D';
+      const options = optionsStr.split(',');
+      
+      const numColumns = 4;
+      const itemsPerColumn = Math.ceil(numQuestions / numColumns); 
+      let columnsHtml = Array(numColumns).fill('');
+
+      for (let i = 1; i <= numQuestions; i++) {
+        const currentAnswer = answerKey[i] || '';
+        
+        const itemHtml = `
+          <div class="key-input-item">
+            <label>No. ${i}</label>
+            <div class="key-options">
+              ${options.map(opt => `
+                <div class="key-option ${currentAnswer === opt ? 'selected' : ''}" 
+                     onclick="selectAnswer(this, ${i}, '${opt}', 'key')">${opt}</div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+        
+        const columnIndex = Math.floor((i - 1) / itemsPerColumn);
+        if (columnIndex < numColumns) {
+            columnsHtml[columnIndex] += itemHtml;
+        }
+      }
+      
+      let finalHtml = '';
+      for (let j = 0; j < numColumns; j++) {
+          if (columnsHtml[j].length > 0) {
+              finalHtml += `<div class="key-column">${columnsHtml[j]}</div>`;
+          }
+      }
+
+      keyGrid.innerHTML = finalHtml;
+    }
+
+    function generateStudentInputs() {
+      const numQuestions = parseInt(document.getElementById('num-questions').value) || 40;
+      const studentGrid = document.getElementById('student-grid');
+      studentGrid.innerHTML = '';
+      const optionsStr = document.getElementById('key-options').value || 'A,B,C,D'; 
+      const options = optionsStr.split(',');
+
+      const numColumns = 4;
+      const itemsPerColumn = Math.ceil(numQuestions / numColumns); 
+      let columnsHtml = Array(numColumns).fill('');
+
+      for (let i = 1; i <= numQuestions; i++) {
+        const currentAnswer = studentAnswers[i] || '-'; 
+        
+        const itemHtml = `
+          <div class="key-input-item">
+            <label>No. ${i}</label>
+            <div class="key-options">
+              ${options.map(opt => `
+                <div class="key-option ${currentAnswer === opt ? 'selected' : ''}" 
+                     onclick="selectAnswer(this, ${i}, '${opt}', 'student')">${opt}</div>
+              `).join('')}
+               <div class="key-option ${currentAnswer === '-' ? 'selected' : ''}" 
+                     onclick="selectAnswer(this, ${i}, '-', 'student')" style="flex: 0.5;">—</div>
+            </div>
+          </div>
+        `;
+        
+        const columnIndex = Math.floor((i - 1) / itemsPerColumn);
+        if (columnIndex < numColumns) {
+            columnsHtml[columnIndex] += itemHtml;
+        }
+      }
+      
+      let finalHtml = '';
+      for (let j = 0; j < numColumns; j++) {
+          if (columnsHtml[j].length > 0) {
+              finalHtml += `<div class="key-column">${columnsHtml[j]}</div>`;
+          }
+      }
+
+      studentGrid.innerHTML = finalHtml;
+    }
+
+    function selectAnswer(element, number, answer, type) {
+      const parent = element.parentElement;
+      parent.querySelectorAll('.key-option').forEach(option => {
+        option.classList.remove('selected');
+      });
+      element.classList.add('selected');
+      
+      if (type === 'key') {
+          answerKey[number] = answer;
+      } else {
+          studentAnswers[number] = answer;
+      }
+    }
+    
+    // --- Correction/Scoring Functions ---
+    function processCorrection() {
+      const numQuestions = parseInt(document.getElementById('num-questions').value) || 40;
+      
+      const filledKeys = Object.keys(answerKey).length;
+      const filledStudents = Object.keys(studentAnswers).length;
+      
+      if (filledKeys < numQuestions) {
+        showToast(`⚠️ Harap isi semua kunci jawaban! (${filledKeys}/${numQuestions})`);
+        showPage('key');
+        return;
+      }
+      
+      if (filledStudents < numQuestions) {
+        showToast(`⚠️ Data jawaban siswa tidak lengkap (${filledStudents}/${numQuestions}). Harap cek hasil scan/input manual.`);
+        showPage('student-input');
+        return;
+      }
+
+      let correct = 0;
+      let wrong = 0;
+      let blank = 0;
+      const results = {};
+      
+      for (let i = 1; i <= numQuestions; i++) {
+        const student = studentAnswers[i];
+        const key = answerKey[i];
+        
+        if (student === key) {
+          correct++;
+          results[i] = 'correct';
+        } else if (student === '-' || student === '?') {
+          // '?' menandakan double mark (salah mutlak)
+          blank++;
+          results[i] = 'blank';
+        } else {
+          wrong++;
+          results[i] = 'wrong';
+        }
+      }
+      
+      const score = Math.round((correct / numQuestions) * 100); 
+      
+      updateScorePage(score, correct, wrong, blank, numQuestions, results);
+      
+      showToast('✅ Koreksi berhasil! Nilai: ' + score);
+      setTimeout(() => { showPage('score'); }, 500);
+    }
+    
+    function updateScorePage(score, correct, wrong, blank, total, results) {
+        document.getElementById('final-score').textContent = score;
+        document.getElementById('correct-count').textContent = correct;
+        document.getElementById('wrong-count').textContent = wrong;
+        document.getElementById('blank-count').textContent = blank;
+        document.getElementById('total-q-score').textContent = total;
+
+        const answerGrid = document.getElementById('correction-answer-grid');
+        answerGrid.innerHTML = '';
+        
+        for (let i = 1; i <= total; i++) {
+            const item = document.createElement('div');
+            const statusClass = results[i] || '';
+            item.className = `answer-item ${statusClass}`;
+            
+            let icon;
+            if (statusClass === 'correct') icon = '✓';
+            else if (statusClass === 'wrong') icon = '✗';
+            else icon = '—';
+
+            const studentAnswer = studentAnswers[i] || '-';
+            item.textContent = `${i}. ${icon} ${studentAnswer}`;
+            
+            const keyAnswer = answerKey[i] || '?';
+            item.title = `Kunci: ${keyAnswer}`;
+
+            answerGrid.appendChild(item);
+        }
+    }
+
+    function exportToCSV() {
+        const total = parseInt(document.getElementById('total-q-score').textContent) || 0;
+        if (total === 0) {
+            showToast('⚠️ Tidak ada data untuk diexport.');
+            return;
+        }
+        
+        let csv = "No,Jawaban Siswa,Kunci Jawaban,Status\n";
+        let correctCount = 0;
+        
+        for (let i = 1; i <= total; i++) {
+            const student = studentAnswers[i] || '-';
+            const key = answerKey[i] || '?';
+            let status = (student === key) ? 'Benar' : (student === '-' ? 'Kosong' : 'Salah');
+            if (status === 'Benar') correctCount++;
+
+            csv += `${i},${student},${key},${status}\n`;
+        }
+        
+        const score = Math.round((correctCount / total) * 100);
+        csv = `Nilai Akhir: ${score}\nTotal Benar: ${correctCount}\nTotal Soal: ${total}\n\n` + csv;
+
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement("a");
+        if (link.download !== undefined) {
+            const url = URL.createObjectURL(blob);
+            link.setAttribute("href", url);
+            link.setAttribute("download", "hasil_koreksi_ujian.csv");
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast('✅ Data berhasil diexport ke CSV!');
+        } else {
+            showToast('❌ Browser tidak mendukung download file.');
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        showPage('home');
+        generateKeyInputs();
+    });
+
+  </script>
+ </body>
+</html>
